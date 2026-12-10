@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sanitizeShowcase, stripHtml } from '../../utils/sanitizeHtml';
 
 const optText = (max: number) =>
   z
@@ -168,6 +169,33 @@ export const updateSectionSchema = z
   .partial()
   .extend({ translations: translations(sectionTranslation).optional() });
 
+/* ── Showcase (image + rich description, zigzag on the category page) ── */
+
+const richDescription = z
+  .string()
+  .max(100_000, 'Description is too long')
+  .transform((v) => sanitizeShowcase(v))
+  .refine((v) => stripHtml(v).length > 0 || /<img\s/i.test(v), 'Description is required');
+
+const showcaseTranslation = z.object({ lang, description: richDescription });
+
+const showcaseBase = {
+  categoryId: z.coerce.number().int().positive('Solution category is required'),
+  image: z.string().trim().url('Image is required').max(2048),
+  isActive: z.boolean().default(true),
+  sortOrder,
+};
+
+export const createShowcaseSchema = z.object({
+  ...showcaseBase,
+  translations: translations(showcaseTranslation).refine(hasEnglish, 'English description is required'),
+});
+
+export const updateShowcaseSchema = z
+  .object({ ...showcaseBase })
+  .partial()
+  .extend({ translations: translations(showcaseTranslation).optional() });
+
 export const reorderSchema = z.object({
   ids: z.array(z.coerce.number().int().positive()).min(1).max(500),
 });
@@ -192,6 +220,13 @@ export const adminCategoryQuerySchema = z.object({
 export const adminSectionQuerySchema = z.object({
   categoryId: z.coerce.number().int().positive().optional(),
   search: z.string().trim().max(100).optional(),
+  status: z.enum(['active', 'inactive']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+});
+
+export const adminShowcaseQuerySchema = z.object({
+  categoryId: z.coerce.number().int().positive().optional(),
   status: z.enum(['active', 'inactive']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(100),

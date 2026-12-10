@@ -15,6 +15,9 @@ import {
   adminCategoryQuerySchema,
   adminSectionQuerySchema,
   adminBundleQuerySchema,
+  createShowcaseSchema,
+  updateShowcaseSchema,
+  adminShowcaseQuerySchema,
 } from './solution.validation';
 
 const id = (v: unknown) => {
@@ -129,7 +132,44 @@ const ReorderBundles = catchAsync(async (req, res) => {
   sendResponse(res, { success: true, statusCode: ok, message: 'Order updated' });
 });
 
+/* Admin: showcases */
+const CreateShowcase = catchAsync(async (req, res) => {
+  const data = await SolutionService.CreateShowcase(createShowcaseSchema.parse(req.body));
+  sendResponse(res, { success: true, statusCode: httpStatus.CREATED, message: 'Showcase created', data });
+});
+
+const GetAdminShowcases = catchAsync(async (req, res) => {
+  const { data, meta } = await SolutionService.GetAdminShowcases(adminShowcaseQuerySchema.parse(req.query));
+  sendResponse(res, { success: true, statusCode: ok, message: 'Showcases retrieved', meta, data });
+});
+
+const GetAdminShowcase = catchAsync(async (req, res) => {
+  const data = await SolutionService.GetAdminShowcase(id(req.params.id));
+  sendResponse(res, { success: true, statusCode: ok, message: 'Showcase retrieved', data });
+});
+
+const UpdateShowcase = catchAsync(async (req, res) => {
+  const data = await SolutionService.UpdateShowcase(id(req.params.id), updateShowcaseSchema.parse(req.body));
+  sendResponse(res, { success: true, statusCode: ok, message: 'Showcase updated', data });
+});
+
+const DeleteShowcase = catchAsync(async (req, res) => {
+  await SolutionService.DeleteShowcase(id(req.params.id));
+  sendResponse(res, { success: true, statusCode: ok, message: 'Showcase deleted' });
+});
+
+const ReorderShowcases = catchAsync(async (req, res) => {
+  await SolutionService.ReorderShowcases(reorderSchema.parse(req.body).ids);
+  sendResponse(res, { success: true, statusCode: ok, message: 'Order updated' });
+});
+
 export const SolutionController = {
+  CreateShowcase,
+  GetAdminShowcases,
+  GetAdminShowcase,
+  UpdateShowcase,
+  DeleteShowcase,
+  ReorderShowcases,
   GetPublicCategories,
   GetPublicCategory,
   CreateCategory,

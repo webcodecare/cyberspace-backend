@@ -19,7 +19,22 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     },
   ];
 
-  if ((err as any).code) {
+  const dbCode: string | undefined = (err as any).code ?? (err as any).errorCode;
+
+  if (err?.name === 'JsonWebTokenError' || err?.name === 'TokenExpiredError' || err?.name === 'NotBeforeError') {
+    // A bad or expired token is an auth failure, not a server error: the client should sign in again.
+    statusCode = httpStatus.UNAUTHORIZED;
+    message = err.name === 'TokenExpiredError' ? 'Your session has expired. Please sign in again.' : 'Invalid token';
+    errorSources = [{ message, path: '' }];
+  } else if (
+    (err as any)?.name === 'PrismaClientInitializationError' ||
+    ['P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(dbCode as string)
+  ) {
+    // Database unreachable, waking up (Neon) or pool timed out: temporary, so 503 rather than 500.
+    statusCode = httpStatus.SERVICE_UNAVAILABLE;
+    message = 'The database is temporarily unavailable. Please try again.';
+    errorSources = [{ message, path: '' }];
+  } else if ((err as any).code) {
     switch ((err as any).code) {
       case 'P2002': // Unique constraint failed
         statusCode = httpStatus.CONFLICT;

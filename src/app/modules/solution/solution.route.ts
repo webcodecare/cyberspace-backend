@@ -34,4 +34,12 @@ router.get('/admin/bundles/:id', admin, C.GetAdminBundle);
 router.patch('/admin/bundles/:id', admin, C.UpdateBundle);
 router.delete('/admin/bundles/:id', admin, C.DeleteBundle);
 
+// Admin: showcases (image + rich description, zigzag on the category page)
+router.get('/admin/showcases', admin, C.GetAdminShowcases);
+router.post('/admin/showcases', admin, C.CreateShowcase);
+router.patch('/admin/showcases/reorder', admin, C.ReorderShowcases);
+router.get('/admin/showcases/:id', admin, C.GetAdminShowcase);
+router.patch('/admin/showcases/:id', admin, C.UpdateShowcase);
+router.delete('/admin/showcases/:id', admin, C.DeleteShowcase);
+
 export const solutionRouter = router;

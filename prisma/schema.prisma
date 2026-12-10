@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Product {
@@ -329,6 +330,7 @@ model SolutionCategory {
   updatedAt    DateTime                      @updatedAt
   translations SolutionCategoryTranslation[]
   sections     SolutionSection[]
+  showcases    SolutionShowcase[]
 
   @@index([isActive, sortOrder])
   @@index([showOnHome, sortOrder])
@@ -344,6 +346,31 @@ model SolutionCategoryTranslation {
   category    SolutionCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@unique([categoryId, lang])
+}
+
+/// Image + rich description block shown in a zigzag on a solution category page.
+model SolutionShowcase {
+  id           Int                           @id @default(autoincrement())
+  categoryId   Int
+  image        String
+  isActive     Boolean                       @default(true)
+  sortOrder    Int                           @default(0)
+  createdAt    DateTime                      @default(now())
+  updatedAt    DateTime                      @updatedAt
+  category     SolutionCategory              @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  translations SolutionShowcaseTranslation[]
+
+  @@index([categoryId, isActive, sortOrder])
+}
+
+model SolutionShowcaseTranslation {
+  id          Int              @id @default(autoincrement())
+  showcaseId  Int
+  lang        Lang
+  description String           @db.Text
+  showcase    SolutionShowcase @relation(fields: [showcaseId], references: [id], onDelete: Cascade)
+
+  @@unique([showcaseId, lang])
 }
 
 model SolutionSection {
