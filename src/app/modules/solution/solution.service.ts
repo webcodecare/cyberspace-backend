@@ -15,6 +15,9 @@ import {
   adminCategoryQuerySchema,
   adminSectionQuerySchema,
   adminBundleQuerySchema,
+  createShowcaseSchema,
+  updateShowcaseSchema,
+  adminShowcaseQuerySchema,
 } from './solution.validation';
 
 type CreateCategory = z.infer<typeof createCategorySchema>;
@@ -27,6 +30,9 @@ type PublicCategoryQuery = z.infer<typeof publicCategoryQuerySchema>;
 type AdminCategoryQuery = z.infer<typeof adminCategoryQuerySchema>;
 type AdminSectionQuery = z.infer<typeof adminSectionQuerySchema>;
 type AdminBundleQuery = z.infer<typeof adminBundleQuerySchema>;
+type CreateShowcase = z.infer<typeof createShowcaseSchema>;
+type UpdateShowcase = z.infer<typeof updateShowcaseSchema>;
+type AdminShowcaseQuery = z.infer<typeof adminShowcaseQuerySchema>;
 
 /*
  * Hierarchy:  Category (card)  ->  Section (accordion bar)  ->  Bundle (card)  ->  Items / Features ("What's included")
@@ -164,6 +170,7 @@ const GetPublicCategory = async (slug: string) => {
           bundles: { where: { isActive: true }, ...ordered, include: bundleInclude },
         },
       },
+      showcases: { where: { isActive: true }, ...ordered, include: { translations: true } },
     },
   });
   if (!category) throw new AppError(httpStatus.NOT_FOUND, 'Solution category not found');
@@ -461,7 +468,82 @@ const ReorderBundles = async (ids: number[]) => {
   );
 };
 
+/* ── Showcases (image + rich description) ────────────────── */
+
+const showcaseAdminInclude = {
+  translations: true,
+  category: { select: { id: true, translations: { select: { lang: true, name: true } } } },
+} satisfies Prisma.SolutionShowcaseInclude;
+
+const CreateShowcase = async (input: CreateShowcase) => {
+  const { translations, ...base } = input;
+  await assertCategory(base.categoryId);
+  return prisma.solutionShowcase.create({
+    data: { ...base, translations: { create: translations } },
+    include: showcaseAdminInclude,
+  });
+};
+
+const GetAdminShowcases = async (q: AdminShowcaseQuery) => {
+  const where: Prisma.SolutionShowcaseWhereInput = {
+    ...(q.categoryId && { categoryId: q.categoryId }),
+    ...(q.status && { isActive: q.status === 'active' }),
+  };
+  const [total, data] = await prisma.$transaction([
+    prisma.solutionShowcase.count({ where }),
+    prisma.solutionShowcase.findMany({
+      where,
+      orderBy: [{ categoryId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      skip: (q.page - 1) * q.limit,
+      take: q.limit,
+      include: showcaseAdminInclude,
+    }),
+  ]);
+  return { data, meta: { page: q.page, limit: q.limit, total } };
+};
+
+const GetAdminShowcase = async (id: number) => {
+  const showcase = await prisma.solutionShowcase.findUnique({ where: { id }, include: showcaseAdminInclude });
+  if (!showcase) throw new AppError(httpStatus.NOT_FOUND, 'Showcase not found');
+  return showcase;
+};
+
+const UpdateShowcase = async (id: number, input: UpdateShowcase) => {
+  const existing = await prisma.solutionShowcase.findUnique({ where: { id } });
+  if (!existing) throw new AppError(httpStatus.NOT_FOUND, 'Showcase not found');
+  if (input.categoryId && input.categoryId !== existing.categoryId) await assertCategory(input.categoryId);
+  const { translations, ...base } = input;
+  await prisma.$transaction(async (tx) => {
+    for (const { lang, ...t } of translations ?? []) {
+      await tx.solutionShowcaseTranslation.upsert({
+        where: { showcaseId_lang: { showcaseId: id, lang } },
+        create: { showcaseId: id, lang, ...t },
+        update: t,
+      });
+    }
+    await tx.solutionShowcase.update({ where: { id }, data: base });
+  });
+  return GetAdminShowcase(id);
+};
+
+const DeleteShowcase = async (id: number) => {
+  await GetAdminShowcase(id);
+  await prisma.solutionShowcase.delete({ where: { id } }); // translations cascade
+};
+
+const ReorderShowcases = async (ids: number[]) => {
+  await prisma.$transaction(
+    ids.map((id, i) => prisma.solutionShowcase.updateMany({ where: { id }, data: { sortOrder: i } })),
+  );
+};
+
 export const SolutionService = {
+  CreateShowcase,
+  GetAdminShowcases,
+  GetAdminShowcase,
+  UpdateShowcase,
+  DeleteShowcase,
+  ReorderShowcases,
   CreateCategory,
   GetPublicCategories,
   GetPublicCategory,
