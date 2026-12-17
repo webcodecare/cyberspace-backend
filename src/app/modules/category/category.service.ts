@@ -42,6 +42,25 @@ const GetCategoryById = async (id: number) => {
   return category;
 };
 
+/** Categories visible to the public: active, and not inside an inactive parent at any depth. */
+const GetPublicCategories = async () => {
+  const rows = await prisma.category.findMany({ orderBy: ORDER });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const visible = (row: Category, seen = new Set<number>()): boolean => {
+    if (!row.isActive || seen.has(row.id)) return false;
+    if (row.parentId == null) return true;
+    const parent = byId.get(row.parentId);
+    return !!parent && visible(parent, seen.add(row.id));
+  };
+  return rows.filter((r) => visible(r));
+};
+
+const GetPublicCategoryById = async (id: number) => {
+  const category = (await GetPublicCategories()).find((c) => c.id === id);
+  if (!category) throw new AppError(httpStatus.NOT_FOUND, 'Category not found');
+  return category;
+};
+
 const assertSlugFree = async (slug: string, excludeId?: number) => {
   const conflict = await prisma.category.findUnique({ where: { slug } });
   if (conflict && conflict.id !== excludeId) {
@@ -93,4 +112,4 @@ const DeleteCategory = async (id: number) => {
   await prisma.category.delete({ where: { id } });
 };
 
-export const CategoryService = { GetAllCategories, GetCategoryById, CreateCategory, UpdateCategory, DeleteCategory };
+export const CategoryService = { GetAllCategories, GetPublicCategories, GetPublicCategoryById, GetCategoryById, CreateCategory, UpdateCategory, DeleteCategory };

@@ -34,6 +34,11 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     statusCode = httpStatus.SERVICE_UNAVAILABLE;
     message = 'The database is temporarily unavailable. Please try again.';
     errorSources = [{ message, path: '' }];
+  } else if ((err as any)?.name === 'PrismaClientValidationError') {
+    // Prisma's message contains the whole query (models, fields, values). It is logged below, never returned.
+    statusCode = httpStatus.BAD_REQUEST;
+    message = 'Invalid request data';
+    errorSources = [{ message, path: '' }];
   } else if ((err as any).code) {
     switch ((err as any).code) {
       case 'P2002': // Unique constraint failed

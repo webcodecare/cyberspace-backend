@@ -219,4 +219,17 @@ Optional environment variables:
 | `API_KEY_PEPPER` | none | Secret mixed into key hashes. Set once before issuing keys; changing it invalidates all keys |
 | `API_RATE_LIMIT_PER_MINUTE` | `120` | Requests per key per minute |
 | `API_LOG_RETENTION_DAYS` | `90` | Request-log retention |
-| `TRUST_PROXY` | off | Express `trust proxy` (hop count, e.g. `1`) so IP allow-lists see the real client IP behind a proxy |
+| `TRUST_PROXY` | off | Express `trust proxy`: hop count (e.g. `1`) or proxy IPs/CIDRs, so IP allow-lists see the real client IP behind a proxy. `true` is refused at startup: it trusts a client-supplied `X-Forwarded-For`. See `docs/SECURITY.md` |
+| `INTERNAL_PROXY_SECRET` | off | Shared with the Next.js app so it can pass the visitor's IP for login and submission rate limits. See `docs/SECURITY.md` |
+| `API_KEY_ENV` | from `NODE_ENV` | `test` issues `cs_test_` keys, `live` issues `cs_live_` keys. When set, keys of the other kind are rejected |
+| `APP_ENV` | unset | `production`, `staging` or `development`. `staging` disables email, sends `noindex` and locks the server to `STAGING_DATABASE`. See [docs/STAGING.md](docs/STAGING.md) |
+
+Products have an `isActive` flag (inactive = hidden from all public endpoints, visible to admins and the Developer API) and an optional `sku`. The product UUID is the integration key.
+
+## Tests
+
+`npm test` runs the unit tests. To include the API integration tests, point `TEST_DATABASE_URL` at a **disposable database on localhost** with the migrations applied (the tests truncate tables and refuse any other host):
+
+```bash
+TEST_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/cyberspace_test npm test
+```

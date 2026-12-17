@@ -2,6 +2,7 @@ import catchAsync from '../../utils/catchAsync';
 import { NewsService } from './news.service';
 import sendResponse from '../../utils/sendResponse';
 import httpStatus from 'http-status';
+import AppError from '../../errors/AppError';
 
 const GetAllNews = catchAsync(async (_req, res) => {
   const result = await NewsService.GetAllNews();
@@ -14,7 +15,10 @@ const GetPublishedNews = catchAsync(async (_req, res) => {
 });
 
 const GetNewsBySlug = catchAsync(async (req, res) => {
-  const result = await NewsService.GetNewsBySlug(req.params.slug);
+  // Express types a route parameter as string | string[]; `:slug` is only ever a single string.
+  const { slug } = req.params;
+  if (typeof slug !== 'string') throw new AppError(httpStatus.NOT_FOUND, 'News article not found');
+  const result = await NewsService.GetNewsBySlug(slug);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'News retrieved', data: result });
 });
 

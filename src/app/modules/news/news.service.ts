@@ -36,8 +36,9 @@ const GetPublishedNews = async () => {
 };
 
 const GetNewsBySlug = async (slug: string) => {
-  const news = await prisma.news.findUnique({
-    where: { slug },
+  // Public endpoint: a draft must look exactly like a missing article.
+  const news = await prisma.news.findFirst({
+    where: { slug, status: 'PUBLISHED' },
     include: { translations: true },
   });
   if (!news) throw new AppError(httpStatus.NOT_FOUND, 'News article not found');

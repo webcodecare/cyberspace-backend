@@ -3,8 +3,8 @@ import { PartnerService } from './partner.service';
 import sendResponse from '../../utils/sendResponse';
 import httpStatus from 'http-status';
 
-const GetAllPartners = catchAsync(async (_req, res) => {
-  const result = await PartnerService.GetAllPartners();
+const GetAllPartners = catchAsync(async (req, res) => {
+  const result = req.user?.role === 'ADMIN' ? await PartnerService.GetAllPartners() : await PartnerService.GetActivePartners();
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Partners retrieved', data: result });
 });
 

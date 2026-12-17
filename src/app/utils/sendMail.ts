@@ -1,5 +1,6 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import config from '../config';
+import { isStaging } from '../config/environment';
 
 let transporter: Transporter | null = null;
 
@@ -32,6 +33,10 @@ export interface MailOptions {
 }
 
 export const sendMail = async (opts: MailOptions): Promise<void> => {
+  if (isStaging()) {
+    console.info('Email delivery is disabled on staging; message not sent.');
+    return;
+  }
   const t = getTransporter();
   await t.sendMail({
     from: config.smtp.from || config.smtp.user,

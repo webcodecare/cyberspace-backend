@@ -9,6 +9,7 @@ router.get('/', ProductController.GetAllProducts);
 // Must stay above '/:id'.
 router.get('/shop', ProductController.SearchShopProducts);
 router.get('/featured', auth(Role.ADMIN), ProductController.GetFeaturedProductIds);
+router.get('/admin', auth(Role.ADMIN), ProductController.GetAdminProducts);
 router.get('/:id', ProductController.GetProductById);
 router.post('/', auth(Role.ADMIN), ProductController.CreateProduct);
 router.patch('/:id', auth(Role.ADMIN), ProductController.UpdateProduct);

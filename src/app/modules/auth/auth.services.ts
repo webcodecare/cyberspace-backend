@@ -7,45 +7,49 @@ import config from '../../config';
 import { User } from '@prisma/client';
 import { ILogin, IRegister } from './auth.interface';
 
-const Login = async (payload: ILogin) => {
-  const user = await prisma.user.findFirst({
-    where: { email: payload.email },
-  });
-
-  if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, 'No user found with this email');
-  }
-
-  if (!user.isActive) {
-    throw new AppError(httpStatus.FORBIDDEN, 'Your account has been deactivated');
-  }
-
-  const isPasswordMatched = await bcrypt.compare(payload.password, user.password);
-
-  if (!isPasswordMatched) {
-    throw new AppError(httpStatus.UNAUTHORIZED, 'Invalid email or password');
-  }
-
+const issueTokens = (user: User) => {
   const jwtPayload = {
     id: user.id,
     name: user.name,
     email: user.email,
     role: user.role,
+    tv: user.tokenVersion,
   };
+  return {
+    access_token: AuthUtils.CreateToken(
+      jwtPayload,
+      config.jwt_access_token_secret as string,
+      config.jwt_access_token_expires_in as string,
+    ),
+    refresh_token: AuthUtils.CreateToken(
+      jwtPayload,
+      config.jwt_refresh_token_secret as string,
+      config.jwt_refresh_token_expires_in as string,
+    ),
+  };
+};
 
-  const access_token = AuthUtils.CreateToken(
-    jwtPayload,
-    config.jwt_access_token_secret as string,
-    config.jwt_access_token_expires_in as string,
-  );
+let dummyHash: Promise<string> | undefined;
 
-  const refresh_token = AuthUtils.CreateToken(
-    jwtPayload,
-    config.jwt_refresh_token_secret as string,
-    config.jwt_refresh_token_expires_in as string,
-  );
+const Login = async (payload: ILogin) => {
+  const user = await prisma.user.findFirst({
+    where: { email: payload.email },
+  });
 
-  return { access_token, refresh_token };
+  // An unknown email costs one bcrypt comparison too, so response time does not reveal which emails exist.
+  dummyHash ??= bcrypt.hash('not-a-real-password', Number(config.bcrypt_salt_rounds));
+  const isPasswordMatched = await bcrypt.compare(payload.password, user?.password ?? (await dummyHash));
+
+  if (!user || !isPasswordMatched) {
+    throw new AppError(httpStatus.UNAUTHORIZED, 'Invalid email or password');
+  }
+
+  // Only revealed to someone who already knows the password.
+  if (!user.isActive) {
+    throw new AppError(httpStatus.FORBIDDEN, 'Your account has been deactivated');
+  }
+
+  return issueTokens(user);
 };
 
 const Register = async (payload: IRegister) => {
@@ -71,26 +75,7 @@ const Register = async (payload: IRegister) => {
     },
   });
 
-  const jwtPayload = {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-  };
-
-  const access_token = AuthUtils.CreateToken(
-    jwtPayload,
-    config.jwt_access_token_secret as string,
-    config.jwt_access_token_expires_in as string,
-  );
-
-  const refresh_token = AuthUtils.CreateToken(
-    jwtPayload,
-    config.jwt_refresh_token_secret as string,
-    config.jwt_refresh_token_expires_in as string,
-  );
-
-  return { access_token, refresh_token };
+  return issueTokens(user);
 };
 
 const ChangePassword = async (
@@ -119,10 +104,16 @@ const ChangePassword = async (
     Number(config.bcrypt_salt_rounds),
   );
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { password: hashedPassword },
+  // Conditional on the version the caller authenticated with: of two concurrent changes, only one wins.
+  const { count } = await prisma.user.updateMany({
+    where: { id: user.id, tokenVersion: user.tokenVersion },
+    data: { password: hashedPassword, tokenVersion: { increment: 1 } },
   });
+  if (count !== 1) {
+    throw new AppError(httpStatus.UNAUTHORIZED, 'Your session has expired. Please sign in again.');
+  }
+
+  return issueTokens({ ...isUserValid, tokenVersion: user.tokenVersion + 1 });
 };
 
 const AuthService = { Login, Register, ChangePassword };

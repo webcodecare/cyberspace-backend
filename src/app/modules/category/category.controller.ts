@@ -2,15 +2,16 @@ import catchAsync from '../../utils/catchAsync';
 import { CategoryService } from './category.service';
 import sendResponse from '../../utils/sendResponse';
 import httpStatus from 'http-status';
-import { createCategorySchema, updateCategorySchema, categoryQuerySchema } from './category.validation';
+import { createCategorySchema, updateCategorySchema } from './category.validation';
 
-const GetAllCategories = catchAsync(async (_req, res) => {
-  const result = await CategoryService.GetAllCategories();
+const GetAllCategories = catchAsync(async (req, res) => {
+  const result = req.user?.role === 'ADMIN' ? await CategoryService.GetAllCategories() : await CategoryService.GetPublicCategories();
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Categories retrieved', data: result });
 });
 
 const GetCategoryById = catchAsync(async (req, res) => {
-  const result = await CategoryService.GetCategoryById(Number(req.params.id));
+  const id = Number(req.params.id);
+  const result = req.user?.role === 'ADMIN' ? await CategoryService.GetCategoryById(id) : await CategoryService.GetPublicCategoryById(id);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Category retrieved', data: result });
 });
 

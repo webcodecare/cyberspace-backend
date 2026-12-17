@@ -4,6 +4,7 @@ import httpStatus from 'http-status';
 import { randomUUID } from 'crypto';
 import { Lang, Prisma } from '@prisma/client';
 import type { ProductFilter, ShopQuery } from './product.query';
+import { getVisibility, maskProduct } from '../setting/setting.visibility';
 
 interface IProductTranslation {
   lang: Lang;
@@ -12,7 +13,8 @@ interface IProductTranslation {
 }
 
 interface ICreateProduct {
-  sku: string;
+  sku?: string | null;
+  isActive?: boolean;
   brand?: string | null;
   category: string;
   imageUrl?: string | null;
@@ -23,7 +25,8 @@ interface ICreateProduct {
 }
 
 interface IUpdateProduct {
-  sku?: string;
+  sku?: string | null;
+  isActive?: boolean;
   brand?: string | null;
   category?: string;
   imageUrl?: string | null;
@@ -71,14 +74,18 @@ const resolveCategorySlugs = async (slugs: string[], ids: string[]): Promise<str
 
 type Exclude = 'category' | 'brand' | 'price';
 
-/** Builds the WHERE clause; `exclude` drops one facet so its own counts ignore its own filter. */
+/**
+ * Builds the WHERE clause; `exclude` drops one facet so its own counts ignore its own filter.
+ * Every public query passes `isActive: true`; facets inherit it because it is never excluded.
+ */
 const buildWhere = (
-  f: ProductFilter & { featured?: boolean },
+  f: ProductFilter & { featured?: boolean; isActive?: boolean },
   categorySlugs: string[] | null,
   usePrice: boolean,
   exclude?: Exclude,
 ): Prisma.ProductWhereInput => {
   const and: Prisma.ProductWhereInput[] = [];
+  if (f.isActive !== undefined) and.push({ isActive: f.isActive });
   if (f.featured) and.push({ featured: { isNot: null } });
   if (categorySlugs && exclude !== 'category') and.push({ category: { in: categorySlugs } });
   if (f.brand.length && exclude !== 'brand') and.push({ brand: { in: f.brand } });
@@ -97,24 +104,36 @@ const buildWhere = (
   return and.length ? { AND: and } : {};
 };
 
+/**
+ * Public listing: active products only, with prices and stock masked according to the settings.
+ * Price filters are ignored while prices are hidden, otherwise they would reveal prices by bisection.
+ */
 const GetAllProducts = async (filter?: ProductFilter) => {
-  const slugs = filter ? await resolveCategorySlugs(filter.category, filter.categoryId) : null;
-  return prisma.product.findMany({
-    where: filter ? buildWhere(filter, slugs, true) : undefined,
+  const [visibility, slugs] = await Promise.all([
+    getVisibility(),
+    filter ? resolveCategorySlugs(filter.category, filter.categoryId) : null,
+  ]);
+  const products = await prisma.product.findMany({
+    where: filter ? buildWhere({ ...filter, isActive: true }, slugs, visibility.showPrices) : { isActive: true },
     include: { translations: true },
     orderBy: { syncedAt: 'desc' },
   });
+  return products.map((p) => maskProduct(p, visibility));
+};
+
+/** Admin dashboard listing: includes inactive products. */
+const GetAdminProducts = async () => {
+  return prisma.product.findMany({ include: { translations: true }, orderBy: { syncedAt: 'desc' } });
 };
 
 /** Server-side filtered, sorted and paginated listing for the public shop, with facet counts. */
-const SearchShopProducts = async (query: ShopQuery) => {
-  const [settingRows, categorySlugs] = await Promise.all([
-    prisma.setting.findMany(),
+const SearchShopProducts = async (shopQuery: ShopQuery) => {
+  const query = { ...shopQuery, isActive: true };
+  const [visibility, categorySlugs] = await Promise.all([
+    getVisibility(),
     resolveCategorySlugs(query.category, query.categoryId),
   ]);
-  const flag = (key: string) => settingRows.find((r) => r.key === key)?.value ?? true;
-  const showPrices = flag('showPrices');
-  const showStock = flag('showStock');
+  const { showPrices } = visibility;
 
   const where = buildWhere(query, categorySlugs, showPrices);
   const sort = !showPrices && (query.sort === 'priceAsc' || query.sort === 'priceDesc') ? 'relevance' : query.sort;
@@ -180,12 +199,7 @@ const SearchShopProducts = async (query: ShopQuery) => {
   const max = priceAgg?._max.price;
 
   return {
-    items: items.map((p) => ({
-      ...p,
-      price: showPrices ? p.price : null,
-      currency: showPrices ? p.currency : null,
-      stock: showStock ? p.stock : null,
-    })),
+    items: items.map((p) => maskProduct(p, visibility)),
     meta: {
       page: query.page,
       limit: query.limit,
@@ -201,7 +215,7 @@ const SearchShopProducts = async (query: ShopQuery) => {
 };
 
 /** Paginated, unmasked listing for the key-authenticated Developer API (same filters as GetAllProducts). */
-const ListProductsPaged = async (filter: ProductFilter, page: number, limit: number) => {
+const ListProductsPaged = async (filter: ProductFilter & { isActive?: boolean }, page: number, limit: number) => {
   const slugs = await resolveCategorySlugs(filter.category, filter.categoryId);
   const where = buildWhere(filter, slugs, true);
   const [items, total] = await Promise.all([
@@ -228,6 +242,28 @@ const GetProductById = async (id: string) => {
   });
 };
 
+/** Public detail lookup: an inactive product is indistinguishable from a missing one. */
+const GetPublicProductById = async (id: string) => {
+  const product = await prisma.product.findFirst({
+    where: { id, isActive: true },
+    include: { translations: true },
+  });
+  if (!product) throw new AppError(httpStatus.NOT_FOUND, 'Product not found');
+  return maskProduct(product, await getVisibility());
+};
+
+/**
+ * A missing part number is stored as NULL, never as "" (the unique index would reject a second "").
+ * The admin routes pass their JSON body through, so `isActive` is type-checked here too.
+ */
+const normalizeInput = <T extends { sku?: string | null; isActive?: unknown }>(data: T): T => {
+  if (data.isActive !== undefined && typeof data.isActive !== 'boolean') {
+    throw new AppError(httpStatus.BAD_REQUEST, 'isActive must be true or false');
+  }
+  if (data.sku === undefined) return data;
+  return { ...data, sku: typeof data.sku === 'string' ? data.sku.trim() || null : data.sku };
+};
+
 /** Products reference categories by slug; any category at any nesting depth is valid. */
 const assertCategoryExists = async (slug: unknown) => {
   if (typeof slug !== 'string' || !slug.trim()) throw new AppError(httpStatus.BAD_REQUEST, 'Category is required');
@@ -235,23 +271,43 @@ const assertCategoryExists = async (slug: unknown) => {
   if (!category) throw new AppError(httpStatus.BAD_REQUEST, `Category "${slug}" does not exist`);
 };
 
-const CreateProduct = async (data: ICreateProduct) => {
-  await assertCategoryExists(data.category);
-  const existing = await prisma.product.findUnique({ where: { sku: data.sku } });
-  if (existing) throw new AppError(httpStatus.CONFLICT, 'A product with this SKU already exists');
-  const { translations, ...productData } = data;
-  return prisma.product.create({
-    data: {
-      id: randomUUID(),
-      ...productData,
-      syncedAt: new Date(),
-      translations: { create: translations },
-    },
-    include: { translations: true },
-  });
+/**
+ * `id` is only passed for Developer API requests carrying an Idempotency-Key, and is derived from that
+ * request. A retry therefore targets the same primary key: it returns the product the first attempt
+ * created, even if that attempt is still running or died before its response was stored.
+ */
+const CreateProduct = async (input: ICreateProduct, id?: string) => {
+  const data = normalizeInput(input);
+  const findPrior = () => (id ? GetProductById(id) : Promise.resolve(null));
+
+  const prior = await findPrior();
+  if (prior) return prior;
+  try {
+    await assertCategoryExists(data.category);
+    if (data.sku) {
+      const existing = await prisma.product.findUnique({ where: { sku: data.sku } });
+      if (existing) throw new AppError(httpStatus.CONFLICT, 'A product with this SKU already exists');
+    }
+    const { translations, ...productData } = data;
+    return await prisma.product.create({
+      data: {
+        ...productData,
+        id: id ?? randomUUID(),
+        syncedAt: new Date(),
+        translations: { create: translations },
+      },
+      include: { translations: true },
+    });
+  } catch (e) {
+    // A concurrent attempt of the same request may have committed between our check and our insert.
+    const winner = await findPrior();
+    if (winner) return winner;
+    throw e;
+  }
 };
 
-const UpdateProduct = async (id: string, data: IUpdateProduct) => {
+const UpdateProduct = async (id: string, input: IUpdateProduct) => {
+  const data = normalizeInput(input);
   const product = await prisma.product.findUnique({ where: { id } });
   if (!product) throw new AppError(httpStatus.NOT_FOUND, 'Product not found');
   // Only re-validate when the category actually changes, so legacy products stay editable.
@@ -267,7 +323,8 @@ const UpdateProduct = async (id: string, data: IUpdateProduct) => {
   }
   return prisma.product.update({
     where: { id },
-    data: { ...productData, syncedAt: new Date() },
+    // Hiding or restoring a product is not a catalogue change: keep its place in the "newest" ordering.
+    data: Object.keys(data).every((k) => k === 'isActive') ? productData : { ...productData, syncedAt: new Date() },
     include: { translations: true },
   });
 };
@@ -312,6 +369,8 @@ const SetProductFeatured = async (id: string, featured: boolean) => {
 
 export const ProductService = {
   GetAllProducts,
+  GetAdminProducts,
+  GetPublicProductById,
   SearchShopProducts,
   ListProductsPaged,
   GetProductBySku,

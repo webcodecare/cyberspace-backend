@@ -35,6 +35,11 @@ const auth = (...roles: Role[]) => {
       throw new AppError(httpStatus.UNAUTHORIZED, "You're not authorized");
     }
 
+    // Tokens issued before versions existed have no `tv` claim and count as version 0.
+    if ((decoded.tv ?? 0) !== user.tokenVersion) {
+      throw new AppError(httpStatus.UNAUTHORIZED, 'Your session has expired. Please sign in again.');
+    }
+
     if (!user.isActive) {
       throw new AppError(httpStatus.FORBIDDEN, 'Account deactivated');
     }
