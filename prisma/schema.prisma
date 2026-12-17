@@ -10,7 +10,9 @@ datasource db {
 
 model Product {
   id            String               @id
-  sku           String               @unique
+  sku           String?              @unique
+  /// false = discontinued: hidden from the public website, kept for history and inquiries.
+  isActive      Boolean              @default(true)
   brand         String?
   category      String
   imageUrl      String?
@@ -92,10 +94,21 @@ model User {
   name               String?
   role               Role      @default(SALES)
   isActive           Boolean   @default(true)
+  /// Incremented on password change. A JWT is valid only while its `tv` claim equals this.
+  tokenVersion       Int       @default(0)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
   submittedInquiries Inquiry[] @relation("SubmittedInquiries")
   apiKeys            ApiKey[]
+}
+
+/// Fixed-window counters for login and public submission limits. `key` is an HMAC.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
 }
 
 enum Lang {

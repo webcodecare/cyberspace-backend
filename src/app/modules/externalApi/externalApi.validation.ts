@@ -50,12 +50,15 @@ const translationsField = z
   // Same rule as the admin form: EN is the fallback language and is mandatory.
   .refine((list) => list.some((t) => t.lang === 'EN'), 'An EN (English) translation is required');
 
-const skuField = z
-  .string()
-  .trim()
-  .min(1, 'SKU is required')
-  .max(64)
-  .regex(/^[\w.\-/#+ ]+$/, 'SKU may contain letters, digits, space and . _ - / # +');
+/** Optional part number: null, "" and whitespace all mean "no part number" and are stored as NULL. */
+const skuField = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() || null : v),
+  z
+    .string()
+    .max(64)
+    .regex(/^[\w.\-/#+ ]+$/, 'SKU may contain letters, digits, space and . _ - / # +')
+    .nullable(),
+);
 
 const imageUrlField = z
   .string()
@@ -79,6 +82,7 @@ const currencyField = z
 
 const productShape = {
   sku: skuField,
+  isActive: z.boolean(),
   brand: z.string().trim().min(1).max(100).nullable(),
   category: slugField, // slug of ANY existing category, at any depth; verified by the service
   imageUrl: imageUrlField.nullable(),
@@ -94,7 +98,8 @@ const PRICE_CURRENCY_MESSAGE = { message: 'currency is required when price is se
 
 export const externalCreateProductSchema = z
   .object({
-    sku: productShape.sku,
+    sku: productShape.sku.optional(),
+    isActive: productShape.isActive.optional(),
     category: productShape.category,
     translations: productShape.translations,
     brand: productShape.brand.optional(),
@@ -114,6 +119,10 @@ export const externalUpdateProductSchema = z
   .refine((v) => v.price == null || v.currency !== null, { message: 'currency cannot be null while price is set', path: ['currency'] });
 
 export const listProductsQuery = productFilterSchema.extend({
+  isActive: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

@@ -8,6 +8,7 @@
     "start": "node ./dist/server.js",
     "build": "tsc",
     "clean": "rm -rf dist",
+    "test": "node -r ts-node/register/transpile-only --test --test-concurrency=1 tests/environment.test.ts tests/products.integration.test.ts tests/security.integration.test.ts tests/hardening.integration.test.ts",
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
     "format": "prettier . --write",

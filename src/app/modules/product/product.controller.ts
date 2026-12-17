@@ -18,13 +18,18 @@ const GetAllProducts = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Products retrieved', data: result });
 });
 
+const GetAdminProducts = catchAsync(async (_req: Request, res: Response) => {
+  const result = await ProductService.GetAdminProducts();
+  sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Products retrieved', data: result });
+});
+
 const SearchShopProducts = catchAsync(async (req: Request, res: Response) => {
   const { items, meta } = await ProductService.SearchShopProducts(shopQuerySchema.parse(req.query));
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Products retrieved', data: items, meta });
 });
 
 const GetProductById = catchAsync(async (req: Request, res: Response) => {
-  const result = await ProductService.GetProductById(req.params.id);
+  const result = await ProductService.GetPublicProductById(String(req.params.id));
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Product retrieved', data: result });
 });
 
@@ -34,12 +39,12 @@ const CreateProduct = catchAsync(async (req: Request, res: Response) => {
 });
 
 const UpdateProduct = catchAsync(async (req: Request, res: Response) => {
-  const result = await ProductService.UpdateProduct(req.params.id, req.body);
+  const result = await ProductService.UpdateProduct(String(req.params.id), req.body);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Product updated', data: result });
 });
 
 const DeleteProduct = catchAsync(async (req: Request, res: Response) => {
-  await ProductService.DeleteProduct(req.params.id);
+  await ProductService.DeleteProduct(String(req.params.id));
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Product deleted' });
 });
 
@@ -56,6 +61,7 @@ const SetProductFeatured = catchAsync(async (req: Request, res: Response) => {
 
 export const ProductController = {
   GetAllProducts,
+  GetAdminProducts,
   SearchShopProducts,
   GetProductById,
   CreateProduct,

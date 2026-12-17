@@ -16,7 +16,7 @@ const optionalAuth = async (req: Request, _res: Response, next: NextFunction) =>
     if (!userId || isNaN(userId)) return next();
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (user?.isActive) req.user = user;
+    if (user?.isActive && (decoded.tv ?? 0) === user.tokenVersion) req.user = user;
   } catch {
     // invalid/expired token — continue as anonymous
   }

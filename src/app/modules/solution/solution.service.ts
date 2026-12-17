@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Lang, Prisma } from '@prisma/client';
 import prisma from '../../utils/prisma';
 import AppError from '../../errors/AppError';
+import { getVisibility, maskBundle } from '../setting/setting.visibility';
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -67,6 +68,16 @@ const bundleInclude = {
   },
 } satisfies Prisma.SolutionBundleInclude;
 
+/** A bundle line is public unless its linked product has been deactivated. */
+const publicItemWhere = {
+  OR: [{ productId: null }, { product: { isActive: true } }],
+} satisfies Prisma.SolutionBundleItemWhereInput;
+
+const publicBundleInclude = {
+  ...bundleInclude,
+  items: { ...bundleInclude.items, where: publicItemWhere },
+} satisfies Prisma.SolutionBundleInclude;
+
 const slugOf = (title: string, fallback: string) => slugify(title, { lower: true, strict: true }) || fallback;
 
 const uniqueCategorySlug = async (name: string) => {
@@ -118,7 +129,7 @@ const CreateCategory = async (input: CreateCategory) => {
 /** Products shown by each category's published bundles: distinct linked products plus free-text lines. */
 const publicProductCounts = async () => {
   const rows = await prisma.solutionBundleItem.findMany({
-    where: { bundle: { isActive: true, section: { isActive: true, category: { isActive: true } } } },
+    where: { ...publicItemWhere, bundle: { isActive: true, section: { isActive: true, category: { isActive: true } } } },
     select: { id: true, productId: true, bundle: { select: { section: { select: { categoryId: true } } } } },
   });
   const byCategory = new Map<number, Set<string>>();
@@ -167,14 +178,18 @@ const GetPublicCategory = async (slug: string) => {
         ...ordered,
         include: {
           translations: true,
-          bundles: { where: { isActive: true }, ...ordered, include: bundleInclude },
+          bundles: { where: { isActive: true }, ...ordered, include: publicBundleInclude },
         },
       },
       showcases: { where: { isActive: true }, ...ordered, include: { translations: true } },
     },
   });
   if (!category) throw new AppError(httpStatus.NOT_FOUND, 'Solution category not found');
-  return shapeCategory(category);
+  const visibility = await getVisibility();
+  return shapeCategory({
+    ...category,
+    sections: category.sections.map((s) => ({ ...s, bundles: s.bundles.map((b) => maskBundle(b, visibility)) })),
+  });
 };
 
 const GetAdminCategories = async (q: AdminCategoryQuery) => {

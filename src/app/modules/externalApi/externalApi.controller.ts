@@ -113,7 +113,8 @@ const GetProductBySku = catchAsync(async (req, res) => {
 });
 
 const CreateProduct = catchAsync(async (req, res) => {
-  const data = await ProductService.CreateProduct(externalCreateProductSchema.parse(body(req)));
+  const input = externalCreateProductSchema.parse(body(req));
+  const data = await ProductService.CreateProduct(input, res.locals.idempotentId as string | undefined);
   sendResponse(res, { success: true, statusCode: httpStatus.CREATED, message: 'Product created', data });
 });
 

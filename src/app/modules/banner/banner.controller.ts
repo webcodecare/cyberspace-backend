@@ -1,11 +1,10 @@
-import { Request, Response } from 'express';
 import catchAsync from '../../utils/catchAsync';
 import { BannerService } from './banner.service';
 import sendResponse from '../../utils/sendResponse';
 import httpStatus from 'http-status';
 
-const GetAllBanners = catchAsync(async (_req, res) => {
-  const result = await BannerService.GetAllBanners();
+const GetAllBanners = catchAsync(async (req, res) => {
+  const result = req.user?.role === 'ADMIN' ? await BannerService.GetAllBanners() : await BannerService.GetActiveBanners();
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Banners retrieved', data: result });
 });
 

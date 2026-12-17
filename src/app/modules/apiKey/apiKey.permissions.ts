@@ -10,7 +10,7 @@ export const API_PERMISSIONS = [
   { id: 'categories:delete', group: 'Categories', label: 'Delete categories', description: 'Delete empty categories that no product uses.' },
   { id: 'products:read', group: 'Products', label: 'Read products', description: 'List, search and fetch products.' },
   { id: 'products:create', group: 'Products', label: 'Create products', description: 'Create products with translations.' },
-  { id: 'products:update', group: 'Products', label: 'Update products', description: 'Edit product fields, price, stock and translations.' },
+  { id: 'products:update', group: 'Products', label: 'Update products', description: 'Edit product fields, price, stock, translations and active status.' },
   { id: 'products:delete', group: 'Products', label: 'Delete products', description: 'Permanently delete products.' },
 ] as const;
 

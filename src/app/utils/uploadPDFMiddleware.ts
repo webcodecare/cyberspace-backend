@@ -1,8 +1,4 @@
-import {
-  v2 as cloudinary,
-  UploadApiResponse,
-  UploadApiErrorResponse,
-} from 'cloudinary';
+import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
@@ -78,18 +74,10 @@ if (!fs.existsSync(uploadsDir)) {
 
 // Multer configuration
 const storage = multer.diskStorage({
-  destination: function (
-    req: Express.Request,
-    file: Express.Multer.File,
-    cb: (error: Error | null, destination: string) => void,
-  ) {
+  destination: function (_req, _file, cb) {
     cb(null, uploadsDir);
   },
-  filename: function (
-    req: Express.Request,
-    file: Express.Multer.File,
-    cb: (error: Error | null, filename: string) => void,
-  ) {
+  filename: function (_req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
     const originalName = path.parse(file.originalname).name; // Get filename without extension
     const extension = path.extname(file.originalname); // Get file extension

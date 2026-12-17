@@ -3,6 +3,7 @@ import validateRequest from '../../middlewares/validateRequest';
 import AuthValidation from './auth.validation';
 import AuthController from './auth.controller';
 import auth from '../../middlewares/auth';
+import { LIMITS, limitSubmissions } from '../../utils/rateLimit';
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ router.post(
 router.post(
   '/register',
   validateRequest(AuthValidation.RegisterSchema),
+  limitSubmissions('register', LIMITS.register),
   AuthController.Register,
 );
 

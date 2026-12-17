@@ -4,7 +4,15 @@ import httpStatus from 'http-status';
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/prisma';
 import config from '../../config';
-import { API_KEY_PATTERN, apiKeyStatus, hashApiKey, isIpAllowed, normalizeIp, safeEqualHex } from '../apiKey/apiKey.utils';
+import {
+  API_KEY_PATTERN,
+  apiKeyStatus,
+  hashApiKey,
+  isIpAllowed,
+  isKeyForThisEnvironment,
+  normalizeIp,
+  safeEqualHex,
+} from '../apiKey/apiKey.utils';
 import type { ApiPermission } from '../apiKey/apiKey.permissions';
 import { ApiError, FixedWindowLimiter, truncate } from './externalApi.support';
 
@@ -17,6 +25,13 @@ const lastUsedWrites = new Map<number, number>();
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** Stable UUID (version 8) for one (API key, Idempotency-Key, request) triple. */
+export const idempotentResourceId = (apiKeyId: number, key: string, requestHash: string): string => {
+  const h = crypto.createHash('sha256').update(`${apiKeyId}\n${key}\n${requestHash}`).digest('hex');
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
 
 const setRateHeaders = (res: Response, s: ReturnType<FixedWindowLimiter['hit']>) => {
   res.setHeader('X-RateLimit-Limit', String(s.limit));
@@ -90,7 +105,7 @@ export const authenticateApiKey: RequestHandler = async (req, res, next) => {
     if (!presented) {
       return next(fail(httpStatus.UNAUTHORIZED, 'MISSING_API_KEY', 'Missing API key. Send it in the X-API-Key header.'));
     }
-    if (!API_KEY_PATTERN.test(presented)) {
+    if (!API_KEY_PATTERN.test(presented) || !isKeyForThisEnvironment(presented)) {
       return next(fail(httpStatus.UNAUTHORIZED, 'INVALID_API_KEY', 'Invalid API key.'));
     }
 
@@ -147,6 +162,8 @@ export const requirePermission =
 /**
  * Optional `Idempotency-Key` header for POST: the first successful response is stored for 24h and
  * replayed for a retry with the same key and identical request. Same key + different request => 422.
+ * The stored response only exists once the first attempt has finished, so product creation also uses
+ * `res.locals.idempotentId` as the primary key: that covers concurrent retries and crashes.
  */
 export const idempotency: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -170,6 +187,8 @@ export const idempotency: RequestHandler = async (req: Request, res: Response, n
       res.status(existing.statusCode).json(existing.response);
       return;
     }
+
+    res.locals.idempotentId = idempotentResourceId(apiKeyId, raw, requestHash);
 
     const originalJson = res.json.bind(res);
     res.json = (body: unknown) => {

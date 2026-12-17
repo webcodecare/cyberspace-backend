@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { PartnerController } from './partner.controller';
 import auth from '../../middlewares/auth';
+import optionalAuth from '../../middlewares/optionalAuth';
 import { Role } from '@prisma/client';
 
 const router = Router();
 
-router.get('/', PartnerController.GetAllPartners);
+router.get('/', optionalAuth, PartnerController.GetAllPartners); // admins get all, everyone else only active
 router.get('/active', PartnerController.GetActivePartners);
 router.get('/:id', auth(Role.ADMIN), PartnerController.GetPartnerById);
 router.post('/', auth(Role.ADMIN), PartnerController.CreatePartner);

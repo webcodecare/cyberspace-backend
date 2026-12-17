@@ -1,12 +1,20 @@
 import crypto from 'crypto';
 import net from 'net';
 import config from '../../config';
+import { resolveApiKeyEnvironment } from '../../config/environment';
 
 /** Key format: cs_<live|test>_<43 url-safe chars> (256 bits from the OS CSPRNG). */
 export const KEY_SCHEME = 'cs';
 export const PREFIX_DISPLAY_LENGTH = 6; // secret chars shown after "cs_live_"
 
-export const apiKeyEnvironment = (): 'live' | 'test' => (config.node_env === 'production' ? 'live' : 'test');
+export const apiKeyEnvironment = () => resolveApiKeyEnvironment(process.env);
+
+/**
+ * With API_KEY_ENV set, a server only accepts keys of its own environment. Without it (older deployments),
+ * both prefixes keep working so keys that were already issued are not cut off.
+ */
+export const isKeyForThisEnvironment = (key: string): boolean =>
+  !process.env.API_KEY_ENV?.trim() || key.startsWith(`${KEY_SCHEME}_${apiKeyEnvironment()}_`);
 
 /** Shape check used before touching the database. */
 export const API_KEY_PATTERN = /^cs_(live|test)_[A-Za-z0-9_-]{43}$/;

@@ -3,6 +3,7 @@ import catchAsync from '../../utils/catchAsync';
 import { SettingService } from './setting.service';
 import sendResponse from '../../utils/sendResponse';
 import httpStatus from 'http-status';
+import AppError from '../../errors/AppError';
 import { officeLocationSchema } from './setting.validation';
 
 const GetAllSettings = catchAsync(async (_req: Request, res: Response) => {
@@ -11,7 +12,9 @@ const GetAllSettings = catchAsync(async (_req: Request, res: Response) => {
 });
 
 const UpsertSetting = catchAsync(async (req: Request, res: Response) => {
+  // Express types a route parameter as string | string[]; `:key` is only ever a single string.
   const { key } = req.params;
+  if (typeof key !== 'string') throw new AppError(httpStatus.BAD_REQUEST, 'Invalid setting key');
   const { value } = req.body as { value: boolean };
   const result = await SettingService.UpsertSetting(key, value);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: 'Setting updated', data: result });

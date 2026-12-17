@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 
 const CreateToken = (
-  jwtPayload: { id: number; email: string; name?: string | null; role: string },
+  jwtPayload: { id: number; email: string; name?: string | null; role: string; tv: number },
   secret: string,
   expiresIn: string,
 ) => {
