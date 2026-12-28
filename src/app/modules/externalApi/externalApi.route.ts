@@ -46,6 +46,15 @@ router.delete('/products/:id', requirePermission('products:delete'), C.DeletePro
 
 router.use((_req, _res, next) => next(new ApiError(httpStatus.NOT_FOUND, 'ENDPOINT_NOT_FOUND', 'Endpoint not found')));
 
+/**
+ * A delete refused because other rows still reference the record. PostgreSQL 17 and older report SQLSTATE 23503,
+ * which Prisma maps to P2003. PostgreSQL 18 reports 23001 for ON DELETE RESTRICT, which Prisma 5 does not map:
+ * it throws an "unknown request" error that carries the SQLSTATE only in its message.
+ */
+const isStillReferenced = (err: unknown): boolean =>
+  (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') ||
+  (err instanceof Prisma.PrismaClientUnknownRequestError && err.message.includes('PostgresError { code: "23001"'));
+
 const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) return next(err);
 
@@ -67,16 +76,16 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     status = err.statusCode;
     code = status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : status === 400 ? 'BAD_REQUEST' : 'ERROR';
     message = err.message;
+  } else if (isStillReferenced(err)) {
+    status = httpStatus.CONFLICT;
+    code = 'IN_USE';
+    message = 'This record is still referenced by other data (for example customer inquiries).';
   } else if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       status = httpStatus.CONFLICT;
       code = 'CONFLICT';
       const target = err.meta?.target;
       message = `A record with this ${Array.isArray(target) ? target.join(', ') : String(target ?? 'value')} already exists`;
-    } else if (err.code === 'P2003') {
-      status = httpStatus.CONFLICT;
-      code = 'IN_USE';
-      message = 'This record is still referenced by other data (for example customer inquiries).';
     } else if (err.code === 'P2025') {
       status = httpStatus.NOT_FOUND;
       code = 'NOT_FOUND';
