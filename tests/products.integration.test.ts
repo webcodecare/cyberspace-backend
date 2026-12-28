@@ -158,6 +158,29 @@ describe('products (integration)', { skip: !url && 'set TEST_DATABASE_URL to run
       assert.equal(r.body.code, 'IN_USE');
     });
 
+    // PostgreSQL 18 reports SQLSTATE 23001 instead of 23503 here. The trigger raises it on any server version,
+    // so this is covered even when the test database is older; on 18+ the test above covers the real constraint.
+    it('PostgreSQL 18: a RESTRICT violation (23001) is IN_USE, not a 500, and deletes nothing', async () => {
+      const p = await make();
+      await call('POST', '/api/inquiries', {}, { productId: p.id, name: 'Ann', phone: '+994501234567' });
+      await prisma.$executeRawUnsafe(`
+        CREATE FUNCTION test_restrict_violation() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'violates RESTRICT setting of foreign key constraint' USING ERRCODE = '23001'; END $$`);
+      try {
+        await prisma.$executeRawUnsafe(
+          'CREATE TRIGGER test_restrict_violation BEFORE DELETE ON "Product" FOR EACH ROW EXECUTE FUNCTION test_restrict_violation()',
+        );
+        const r = await ext('DELETE', `/products/${p.id}`);
+        assert.equal(r.status, 409);
+        assert.equal(r.body.code, 'IN_USE');
+      } finally {
+        await prisma.$executeRawUnsafe('DROP FUNCTION test_restrict_violation() CASCADE');
+      }
+      assert.equal(await prisma.product.count({ where: { id: p.id } }), 1);
+      assert.equal(await prisma.productTranslation.count({ where: { productId: p.id } }), 1);
+      assert.equal(await prisma.inquiry.count({ where: { productId: p.id } }), 1);
+    });
+
     it('solution bundles hide inactive products and do not count them', async () => {
       const shown = await make({ price: 10, currency: 'USD' });
       const hidden = await make({ price: 20, currency: 'USD' });
